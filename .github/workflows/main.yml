@@ -1,27 +1,414 @@
-override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-    val w = r - l
-    val h = b - t
-    val pw = pillW(w)
-    val ph = pillH(h)
 
-    for (s in slots) {
-        val x: Int
-        val y: Int
+package app.olenemer.overlay
 
-        if (mode == OverlayMode.LOADING) {
-            x = if (s.left) (0.006f * w).toInt()
-                else w - (0.006f * w).toInt() - pw
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import app.olenemer.data.OverlayConfig
+import app.olenemer.data.Palette
+import app.olenemer.data.PlayerStats
+import app.olenemer.data.RosterEntry
 
-            y = ((0.4065f + 0.0653f * s.index) * h - ph / 2f).toInt()
+enum class OverlayMode { HIDDEN, LOADING, BATTLE }
+
+class OverlayLayout(context: Context) : ViewGroup(context) {
+
+    private class Slot(
+        val root: View,
+        val nick: TextView?,
+        val stats: TextView,
+        val left: Boolean,
+        val index: Int
+    )
+
+    private val slots = mutableListOf<Slot>()
+    private var mode = OverlayMode.LOADING
+    private var withNick = false
+
+    fun render(
+        mode: OverlayMode,
+        allies: List<RosterEntry>,
+        enemies: List<RosterEntry>,
+        cfg: OverlayConfig
+    ) {
+        removeAllViews()
+        slots.clear()
+
+        this.mode = mode
+        withNick = if (mode == OverlayMode.BATTLE) {
+            cfg.nickInBattle
         } else {
-            // Союзники — вплотную к левому краю.
-            // Противники — вплотную к правому краю.
-            x = if (s.left) 0 else w - pw
-
-            val rowPitch = if (withNick) 0.052f else 0.047f
-            y = (0.028f * h + rowPitch * h * s.index).toInt()
+            cfg.nickOnLoading
         }
 
-        s.root.layout(x, y, x + pw, y + ph)
+        allies.forEachIndexed { i, entry ->
+            addSlot(entry, true, i, cfg)
+        }
+
+        enemies.forEachIndexed { i, entry ->
+            addSlot(entry, false, i, cfg)
+        }
+
+        requestLayout()
     }
+
+    private fun addSlot(
+        entry: RosterEntry,
+        left: Boolean,
+        index: Int,
+        cfg: OverlayConfig
+    ) {
+        val density = resources.displayMetrics.density
+
+        val nick = if (withNick) {
+            TextView(context).apply {
+                text = if (cfg.clanTag && entry.clan != null) {
+                    "[${entry.clan}] ${entry.nick}"
+                } else {
+                    entry.nick
+                }
+
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+
+                gravity = if (left) {
+                    Gravity.START or Gravity.CENTER_VERTICAL
+                } else {
+                    Gravity.END or Gravity.CENTER_VERTICAL
+                }
+
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        } else {
+            null
+        }
+
+        val stats = TextView(context).apply {
+            text = buildStats(entry.stats, cfg)
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+
+            gravity = if (left) {
+                Gravity.START or Gravity.CENTER_VERTICAL
+            } else {
+                Gravity.END or Gravity.CENTER_VERTICAL
+            }
+
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setHorizontallyScrolling(true)
+        }
+
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+
+            gravity = if (left) {
+                Gravity.CENTER_VERTICAL or Gravity.START
+            } else {
+                Gravity.CENTER_VERTICAL or Gravity.END
+            }
+
+            nick?.let {
+                addView(
+                    it,
+                    LayoutParams(
+                        LayoutParams.MATCH_PARENT,
+                        0,
+                        1f
+                    )
+                )
+            }
+
+            addView(
+                stats,
+                LayoutParams(
+                    LayoutParams.MATCH_PARENT,
+                    0,
+                    1f
+                )
+            )
+        }
+
+        val accent = View(context).apply {
+            setBackgroundColor(
+                if (left) {
+                    0xFF55B7FF.toInt()
+                } else {
+                    0xFFFF667A.toInt()
+                }
+            )
+        }
+
+        val accentParams = LinearLayout.LayoutParams(
+            (3 * density).toInt(),
+            LayoutParams.MATCH_PARENT
+        ).apply {
+            topMargin = (7 * density).toInt()
+            bottomMargin = (7 * density).toInt()
+        }
+
+        val columnParams = LinearLayout.LayoutParams(
+            0,
+            LayoutParams.MATCH_PARENT,
+            1f
+        ).apply {
+            leftMargin = (8 * density).toInt()
+            rightMargin = (8 * density).toInt()
+        }
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+
+            background = GradientDrawable().apply {
+                setColor(0xD9101B2B.toInt())
+                cornerRadius = 10 * density
+
+                setStroke(
+                    (1 * density).toInt(),
+                    if (left) {
+                        0x6655B7FF
+                    } else {
+                        0x664A91FF
+                    }
+                )
+            }
+
+            setPadding(
+                (7 * density).toInt(),
+                (2 * density).toInt(),
+                (7 * density).toInt(),
+                (2 * density).toInt()
+            )
+
+            if (left) {
+                addView(accent, accentParams)
+                addView(column, columnParams)
+            } else {
+                addView(column, columnParams)
+                addView(accent, accentParams)
+            }
+        }
+
+        addView(root)
+
+        slots.add(
+            Slot(
+                root = root,
+                nick = nick,
+                stats = stats,
+                left = left,
+                index = index
+            )
+        )
+    }
+
+    private fun pillW(width: Int): Int {
+        return if (mode == OverlayMode.BATTLE) {
+            (0.145f * width).toInt()
+        } else {
+            (0.140f * width).toInt()
+        }
+    }
+
+    private fun pillH(height: Int): Int {
+        return when {
+            mode == OverlayMode.BATTLE && withNick ->
+                (0.049f * height).toInt()
+
+            mode == OverlayMode.BATTLE ->
+                (0.043f * height).toInt()
+
+            mode == OverlayMode.LOADING && !withNick ->
+                (0.050f * height).toInt()
+
+            mode == OverlayMode.LOADING ->
+                (0.062f * height).toInt()
+
+            else ->
+                (0.050f * height).toInt()
+        }
+    }
+
+    override fun onMeasure(
+        widthMeasureSpec: Int,
+        heightMeasureSpec: Int
+    ) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+
+        setMeasuredDimension(width, height)
+
+        val panelWidth = pillW(width)
+        val panelHeight = pillH(height)
+
+        for (slot in slots) {
+
+            val textScale = if (mode == OverlayMode.BATTLE) {
+                0.018f
+            } else {
+                0.025f
+            }
+
+            slot.stats.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                height * textScale
+            )
+
+            slot.nick?.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                height * 0.018f
+            )
+
+            slot.root.measure(
+                MeasureSpec.makeMeasureSpec(
+                    panelWidth,
+                    MeasureSpec.EXACTLY
+                ),
+                MeasureSpec.makeMeasureSpec(
+                    panelHeight,
+                    MeasureSpec.EXACTLY
+                )
+            )
+        }
+    }
+
+    override fun onLayout(
+        changed: Boolean,
+        l: Int,
+        t: Int,
+        r: Int,
+        b: Int
+    ) {
+        val width = r - l
+        val height = b - t
+
+        val panelWidth = pillW(width)
+        val panelHeight = pillH(height)
+
+        for (slot in slots) {
+
+            val x: Int
+            val y: Int
+
+            if (mode == OverlayMode.LOADING) {
+
+                x = if (slot.left) {
+                    (0.006f * width).toInt()
+                } else {
+                    width - (0.006f * width).toInt() - panelWidth
+                }
+
+                y = (
+                    (0.4065f + 0.0653f * slot.index) *
+                    height - panelHeight / 2f
+                ).toInt()
+
+            } else {
+
+                // БОЕВОЙ РЕЖИМ
+                // Союзники вплотную слева.
+                // Противники вплотную справа.
+
+                x = if (slot.left) {
+                    0
+                } else {
+                    width - panelWidth
+                }
+
+                val rowPitch = if (withNick) {
+                    0.052f
+                } else {
+                    0.047f
+                }
+
+                y = (
+                    0.028f * height +
+                    rowPitch * height * slot.index
+                ).toInt()
+            }
+
+            slot.root.layout(
+                x,
+                y,
+                x + panelWidth,
+                y + panelHeight
+            )
+        }
+    }
+}
+
+internal fun buildStats(
+    player: PlayerStats?,
+    cfg: OverlayConfig
+): CharSequence {
+
+    val builder = SpannableStringBuilder()
+
+    if (player == null) {
+        builder.append("?")
+
+        builder.setSpan(
+            ForegroundColorSpan(Palette.GRAY),
+            0,
+            builder.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+
+        return builder
+    }
+
+    for (metric in cfg.enabledMetrics) {
+
+        if (builder.isNotEmpty()) {
+            builder.append("\u2002")
+        }
+
+        if (cfg.labels) {
+
+            val start = builder.length
+
+            builder.append(metric.label).append(' ')
+
+            builder.setSpan(
+                ForegroundColorSpan(Palette.GRAY),
+                start,
+                builder.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+
+        val valueStart = builder.length
+
+        builder.append(metric.format(player))
+
+        val color = if (cfg.colors && metric.scale != null) {
+            metric.scale.color(metric.value(player))
+        } else {
+            Palette.WHITE
+        }
+
+        builder.setSpan(
+            ForegroundColorSpan(color),
+            valueStart,
+            builder.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+    }
+
+    return builder
 }
