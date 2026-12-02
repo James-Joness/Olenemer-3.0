@@ -1,4 +1,3 @@
-
 package app.olenemer.overlay
 
 import android.content.Context
@@ -24,6 +23,12 @@ enum class OverlayMode { HIDDEN, LOADING, BATTLE }
 
 class OverlayLayout(context: Context) : ViewGroup(context) {
 
+    companion object {
+        private const val BLUE = 0xFF55B7FF.toInt()
+        private const val PANEL_BACKGROUND = 0xE6091424.toInt()
+        private const val PANEL_BORDER = 0x9955B7FF.toInt()
+    }
+
     private class Slot(
         val root: View,
         val nick: TextView?,
@@ -46,6 +51,7 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
         slots.clear()
 
         this.mode = mode
+
         withNick = if (mode == OverlayMode.BATTLE) {
             cfg.nickInBattle
         } else {
@@ -143,14 +149,9 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
             )
         }
 
+        // Единый синий акцент для обеих команд.
         val accent = View(context).apply {
-            setBackgroundColor(
-                if (left) {
-                    0xFF55B7FF.toInt()
-                } else {
-                    0xFFFF667A.toInt()
-                }
-            )
+            setBackgroundColor(BLUE)
         }
 
         val accentParams = LinearLayout.LayoutParams(
@@ -175,16 +176,11 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
             gravity = Gravity.CENTER_VERTICAL
 
             background = GradientDrawable().apply {
-                setColor(0xD9101B2B.toInt())
+                setColor(PANEL_BACKGROUND)
                 cornerRadius = 10 * density
-
                 setStroke(
                     (1 * density).toInt(),
-                    if (left) {
-                        0x6655B7FF
-                    } else {
-                        0x664A91FF
-                    }
+                    PANEL_BORDER
                 )
             }
 
@@ -257,7 +253,6 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
         val panelHeight = pillH(height)
 
         for (slot in slots) {
-
             val textScale = if (mode == OverlayMode.BATTLE) {
                 0.018f
             } else {
@@ -301,12 +296,10 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
         val panelHeight = pillH(height)
 
         for (slot in slots) {
-
             val x: Int
             val y: Int
 
             if (mode == OverlayMode.LOADING) {
-
                 x = if (slot.left) {
                     (0.006f * width).toInt()
                 } else {
@@ -316,13 +309,15 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
                 y = (
                     (0.4065f + 0.0653f * slot.index) *
                     height - panelHeight / 2f
-                ).toInt()
+                ).toInt().coerceIn(
+                    0,
+                    (height - panelHeight).coerceAtLeast(0)
+                )
 
             } else {
-
-                // БОЕВОЙ РЕЖИМ
-                // Союзники вплотную слева.
-                // Противники вплотную справа.
+                // Боевой режим:
+                // союзники у левого края,
+                // противники у правого края.
 
                 x = if (slot.left) {
                     0
@@ -339,7 +334,10 @@ class OverlayLayout(context: Context) : ViewGroup(context) {
                 y = (
                     0.028f * height +
                     rowPitch * height * slot.index
-                ).toInt()
+                ).toInt().coerceIn(
+                    0,
+                    (height - panelHeight).coerceAtLeast(0)
+                )
             }
 
             slot.root.layout(
@@ -373,13 +371,11 @@ internal fun buildStats(
     }
 
     for (metric in cfg.enabledMetrics) {
-
         if (builder.isNotEmpty()) {
             builder.append("\u2002")
         }
 
         if (cfg.labels) {
-
             val start = builder.length
 
             builder.append(metric.label).append(' ')
